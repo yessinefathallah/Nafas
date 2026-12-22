@@ -1,8 +1,10 @@
 import nodemailer from "nodemailer";
+import { z } from "zod";
 import { check } from "./core.js";
 
 export function recoveryConfig() {
-  const key = process.env.RESEND_API_KEY?.trim();
+  const brevo = process.env.BREVO_API_KEY?.trim();
+  const key = brevo || process.env.RESEND_API_KEY?.trim();
   const from = process.env.MAIL_FROM?.trim();
   const origin = process.env.PUBLIC_URL;
   const smtp = process.env.SMTP_URL;
@@ -11,10 +13,30 @@ export function recoveryConfig() {
     503,
     "Le service de réinitialisation par e-mail est indisponible.",
   );
-  return { key, from, origin, smtp };
+  if (brevo) {
+    const parts = /^([^<>\r\n]*)<([^<>]+)>$/.exec(from);
+    const email = (parts?.[2] ?? from).trim();
+    check(
+      z.email().safeParse(email).success &&
+        !email.toLowerCase().endsWith("@resend.dev"),
+      503,
+      "Le service de réinitialisation par e-mail est indisponible.",
+    );
+    return {
+      provider: "Brevo",
+      key,
+      origin,
+      sender: { name: parts?.[1].trim() || "NAFAS", email },
+    };
+  }
+  return { provider: key ? "Resend" : "SMTP", key, from, origin, smtp };
 }
 
-export async function sendRecovery({ key, from, origin, smtp }, to, token) {
+export async function sendRecovery(
+  { provider, key, from, origin, smtp, sender },
+  to,
+  token,
+) {
   const link = new URL("/forgot-password", origin);
   link.hash = token;
   const message = {
@@ -31,31 +53,39 @@ export async function sendRecovery({ key, from, origin, smtp }, to, token) {
   };
   // Never log provider responses, addresses, credentials or reset links.
   try {
-    if (!key) {
+    if (provider === "SMTP") {
       await nodemailer.createTransport(smtp).sendMail(message);
       return true;
     }
-    const response = await fetch("https://api.resend.com/emails", {
+    const brevo = provider === "Brevo";
+    const endpoint = brevo
+      ? "https://api.brevo.com/v3/smtp/email"
+      : "https://api.resend.com/emails";
+    const payload = brevo
+      ? {
+          sender,
+          to: [{ email: to }],
+          subject: message.subject,
+          textContent: message.text,
+        }
+      : { ...message, to: [to] };
+    const response = await fetch(endpoint, {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(10000),
       headers: {
-        Authorization: "Bearer " + key,
+        ...(brevo ? { "api-key": key } : { Authorization: "Bearer " + key }),
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ...message, to: [to] }),
+      body: JSON.stringify(payload),
     });
     if (response.ok) return true;
     console.error(
-      "Password recovery: Resend rejected request, HTTP",
+      "Password recovery: " + provider + " rejected request, HTTP",
       response.status,
     );
   } catch {
-    console.error(
-      key
-        ? "Password recovery: Resend connection failed"
-        : "Password recovery: SMTP delivery failed",
-    );
+    console.error("Password recovery: " + provider + " delivery failed");
   }
   return false;
 }

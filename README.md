@@ -52,11 +52,11 @@ Other production hosts must supply `NODE_ENV=production`, `PUBLIC_URL`, `MONGODB
 
 ## Password recovery on Render
 
-1. Verify a sending domain you control in [Resend](https://resend.com/domains) using its DNS records. Disable link tracking for reset emails. The shared test sender `NAFAS <onboarding@resend.dev>` can only email the address associated with your Resend account.
-2. Create a [sending-only API key](https://resend.com/api-keys). In Render → web service → Environment, set `RESEND_API_KEY` and `MAIL_FROM` (for example `NAFAS <noreply@your-verified-domain.example>`). Replace the example domain. Save and deploy. Never use a frontend variable for the key. Render supplies the site URL automatically unless you set `PUBLIC_URL` for a custom HTTPS domain.
-3. Request a reset at `/forgot-password` for an existing store account. Check Resend → Emails for delivery. The form deliberately gives the same response for unknown addresses and delivery failures. Render logs record only the provider failure category or HTTP status. Links expire after 30 minutes, work once and revoke existing sessions on success.
+1. In Brevo, verify a sender email under **Senders, Domains & Dedicated IPs**. Set the name to NAFAS. Confirm transactional sending is enabled and create a Brevo API key with permission to send transactional emails.
+2. In Render → web service → Environment, set `BREVO_API_KEY` to the private API key and `MAIL_FROM` to the verified email address (or `NAFAS <verified-sender@example.com>` with the real address). Save and deploy. Never use a frontend variable for the key. Render supplies the site URL automatically unless you set `PUBLIC_URL` for a custom HTTPS domain.
+3. Request a reset at `/forgot-password` for an existing store account. Check Brevo → Transactional → Logs for delivery. The form deliberately gives the same response for unknown addresses and delivery failures. Render logs record only the provider failure category or HTTP status. Links expire after 30 minutes, work once and revoke existing sessions on success.
 
-The backend uses Resend over HTTPS when its key is present. Without the key, local development can use `SMTP_URL`, `MAIL_FROM` and `PUBLIC_URL=http://localhost:5173`. The free Render web service blocks conventional SMTP ports.
+The backend selects Brevo over HTTPS first, then Resend if only `RESEND_API_KEY` is configured. Remove unused credentials and replace any Resend test sender before using Brevo. A failed request never retries through another provider. With neither key, local development can use `SMTP_URL`, `MAIL_FROM` and `PUBLIC_URL=http://localhost:5173`. Render Free blocks conventional SMTP ports.
 
 ## Verification
 
