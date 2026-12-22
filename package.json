@@ -1,0 +1,19 @@
+{
+  "name": "nafas-store",
+  "private": true,
+  "scripts": {
+    "dev": "node dev.mjs",
+    "admin": "npm --prefix backend run admin --",
+    "setup": "npm ci --prefix front && npm ci --prefix backend",
+    "build": "npm run build --prefix front",
+    "lint": "npm run lint --prefix front && npm run lint --prefix backend",
+    "test": "npm test --prefix front && npm test --prefix backend",
+    "typecheck": "npm run typecheck --prefix front",
+    "start": "npm start --prefix backend",
+    "test:e2e": "npm run test:e2e --prefix front --",
+    "test:live": "node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/tests/live.js"
+  },
+  "engines": {
+    "node": ">=24 <27"
+  }
+}

@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: nafas
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --prefix front --include=dev && npm ci --prefix backend && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: VITE_USE_MOCK_API
+        value: "false"
+      - key: VITE_API_URL
+        value: /api

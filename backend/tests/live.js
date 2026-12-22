@@ -1,0 +1,180 @@
+import test from "node:test";
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import {
+  chromium,
+  expect,
+} from "../../front/node_modules/@playwright/test/index.mjs";
+import { fixture, profile } from "./helpers.js";
+test("live guest checkout and a separate administrator browser", async (t) => {
+  const { base, db, agent, testUri } = await fixture(t);
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 840 } });
+  const admin = await browser.newPage();
+  for (const p of [page, admin]) {
+    p.setDefaultTimeout(8000);
+    p.on("console", (msg) => {
+      if (msg.type() === "error") console.log(msg.text().slice(0, 190));
+    });
+    p.on("pageerror", (e) => console.log(e.message));
+    p.on("response", (r) => {
+      if (r.status() >= 400) console.log(r.status(), r.url());
+    });
+  }
+  await page.goto(base + "/nafas/personnalisation");
+  const upload = page.locator(".designer input[type=file]");
+  await upload.setInputFiles("front/public/nafas.png");
+  await page.getByRole("button", { name: "Verso" }).click();
+  await upload.setInputFiles("front/public/nafas/magic.jpg");
+  await page.getByLabel(/Votre projet/).fill("NAFAS test");
+  await page
+    .getByRole("button", { name: /^Ajouter au panier/ })
+    .first()
+    .click();
+  await expect(page.locator(".line-art img")).toHaveCount(2);
+  await page.getByText("Passer la commande").click();
+  for (const [name, value] of Object.entries({
+    "E-mail": profile.email,
+    Prénom: "Leila",
+    Nom: "Guest",
+    Téléphone: "20000000",
+    Ville: "Tunis",
+    "Code postal": "1000",
+    "Adresse complète": "12 rue Exemple",
+  }))
+    await page.getByLabel(name, { exact: true }).fill(value);
+  await page.getByLabel("Gouvernorat").selectOption("Tunis");
+  await page.getByRole("button", { name: /Confirmer/ }).click();
+  await expect(page.locator(".order-view")).toContainText(
+    "Commande enregistrée",
+  );
+  const id = page.url().split("/").pop();
+  await page.reload();
+  await expect(page.locator(".line-art img")).toHaveCount(2);
+  const record = await db.collection("orders").findOne({ id });
+  assert.equal(record.items[0].quantity, 30);
+  assert.equal(record.shipping, 0);
+  const img =
+    base + "/api/designs/" + record.items[0].customization.id + "/Recto";
+  assert.equal((await fetch(img)).status, 404);
+  const password = randomUUID();
+  const user = await agent()("/auth/register", { ...profile, password });
+  execFileSync("npm", ["run", "admin", "--", user.data.id], {
+    env: { ...process.env, MONGODB_URI: testUri },
+  });
+  await admin.goto(base + "/admin/orders/" + id);
+  await admin.getByLabel("E-mail", { exact: true }).fill(profile.email);
+  await admin.getByLabel("Mot de passe", { exact: true }).fill(password);
+  await admin.getByRole("button", { name: "Se connecter" }).click();
+  await expect(admin.locator(".admin")).toContainText("12 rue Exemple");
+  await expect(admin.locator(".admin")).toContainText("NAFAS test");
+  for (const side of ["Recto", "Verso"]) {
+    await expect(admin.getByAltText("Original " + side)).toBeVisible();
+    await admin.getByLabel("Agrandir " + side).click();
+    await expect
+      .poll(() =>
+        admin
+          .getByAltText("Aperçu " + side)
+          .evaluate((img) => img.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+    await admin.keyboard.press("Escape");
+  }
+  await admin
+    .getByLabel("Statut de la commande")
+    .selectOption("En préparation");
+  await expect(admin.getByRole("status")).toContainText("enregistré");
+  await page.reload();
+  await expect(page.locator(".order-view")).toContainText("En préparation");
+  assert(
+    !JSON.stringify(await admin.evaluate(() => ({ ...localStorage }))).includes(
+      "12 rue Exemple",
+    ),
+  );
+  await admin.goto(base + "/admin/products/new");
+  await admin.getByLabel("Nom du produit").fill("Nouveau produit");
+  await admin.getByLabel("Référence SKU").fill("NAF-TEST");
+  await admin.getByLabel("Description").fill("Exemple");
+  await admin.getByLabel("Prix (TND)").fill("18.9");
+  await admin.getByLabel("Stock", { exact: true }).fill("3");
+  await admin
+    .locator("input[type=file]")
+    .setInputFiles("front/public/nafas/rond.jpg");
+  await admin.getByRole("button", { name: "Enregistrer le produit" }).click();
+  await expect(admin.locator("a.desk-row")).toHaveCount(5);
+  await page.goto(base + "/shop");
+  await expect(page.locator(".results-grid article")).toHaveCount(5);
+  await admin.getByText("Nouveau produit").click();
+  await admin.getByLabel("Stock", { exact: true }).fill("8");
+  await admin.getByRole("button", { name: "Enregistrer le produit" }).click();
+  await expect(
+    admin.locator("a.desk-row").filter({ hasText: "Nouveau produit" }),
+  ).toContainText("8 unités");
+  await admin.getByText("Nouveau produit").click();
+  await admin.getByText("Supprimer le produit").click();
+  await admin.getByText("Confirmer la suppression").click();
+  await expect(admin.locator("a.desk-row")).toHaveCount(4);
+
+  await admin.getByRole("link", { name: "Livraison", exact: true }).click();
+  await admin.getByLabel("Livraison standard (TND)").fill("6.5");
+  await admin.getByLabel("Livraison express (TND)").fill("12");
+  await admin.getByLabel("Montant minimum (TND)").fill("60");
+  await admin.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(admin.getByRole("status")).toContainText("Tarifs enregistrés");
+  await admin.reload();
+  await expect(admin.getByLabel("Livraison standard (TND)")).toHaveValue("6.5");
+  await admin.setViewportSize({ width: 375, height: 812 });
+  assert.equal(
+    await admin
+      .locator("html")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+    false,
+  );
+  await page.goto(base + "/nafas/interieur-magic");
+  await page.locator(".buy-row .button").click();
+  const bag = page.getByRole("dialog");
+  await expect(bag).toContainText("6,500");
+  await expect(bag).toContainText("33,000");
+  await bag.getByText("Passer la commande").click();
+  await expect(page.locator(".checkout-summary")).toContainText("33,500");
+  await page.getByLabel(/Livraison express/).check();
+  await expect(page.locator(".checkout-summary")).toContainText("39,000");
+
+  await admin.getByRole("link", { name: "Codes promo" }).click();
+  await admin.getByLabel("Code promotionnel").fill("printemps");
+  await admin.getByLabel("Remise (%)").fill("12.5");
+  await admin.getByLabel("Date d’expiration").fill("2099-06-30");
+  await admin.getByLabel("Limite d’utilisations").fill("25");
+  await admin.getByRole("button", { name: "Créer le code" }).click();
+  await expect(admin.getByRole("status")).toContainText("PRINTEMPS");
+  await admin.reload();
+  await expect(admin.getByLabel("Modifier PRINTEMPS")).toBeVisible();
+  assert.equal(
+    await admin
+      .locator("html")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+    false,
+  );
+  await page.getByLabel("Code promotionnel").fill("printemps");
+  await page.getByRole("button", { name: "Appliquer" }).click();
+  await expect(page.locator(".checkout-summary")).toContainText("35,625");
+  await page.reload();
+  await expect(page.locator(".checkout-summary")).toContainText("30,125");
+  await admin.getByLabel("Modifier PRINTEMPS").click();
+  await expect(admin.getByLabel("Date d’expiration")).toHaveValue("2099-06-30");
+  await expect(admin.getByLabel("Limite d’utilisations")).toHaveValue("25");
+  await expect(admin.getByText("0 / 25 utilisations")).toBeVisible();
+  await admin.getByLabel("Remise (%)").fill("20");
+  await admin.getByRole("button", { name: "Enregistrer", exact: true }).click();
+  await expect(admin.getByRole("status")).toContainText("20 %");
+  await page.reload();
+  await expect(page.locator(".checkout-summary")).toContainText("28,100");
+  await admin.getByLabel("Désactiver PRINTEMPS").click();
+  await expect(admin.getByRole("status")).toContainText("désactivé");
+  await page.reload();
+  await expect(page.locator(".checkout-summary")).toContainText("33,500");
+});

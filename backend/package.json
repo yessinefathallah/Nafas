@@ -1,0 +1,23 @@
+{
+  "name": "nafas-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx server.js",
+    "start": "node --env-file-if-exists=.env --import tsx server.js",
+    "admin": "node --env-file-if-exists=.env --import tsx admin.js",
+    "test": "node --import tsx --test tests/*.test.js",
+    "lint": "../front/node_modules/.bin/eslint ."
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "mongodb": "^7.10.1",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.8",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  }
+}
