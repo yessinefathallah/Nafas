@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { databaseName, productionOrigin } from "../deployment.js";
+import { databaseName, productionOrigin, startupHint } from "../deployment.js";
 
 test("Atlas uses nafas by default and respects explicit database names", () => {
   const host = "mongodb+srv://cluster.example.org";
@@ -31,4 +31,36 @@ test("Render origin is normalized and a custom domain takes priority", () => {
     "https://a:b@example.org",
   ])
     assert.throws(() => productionOrigin({ PUBLIC_URL }));
+});
+
+test("startup reports actionable categories without echoing driver details", () => {
+  const secret = "sensitive-value";
+  for (const [error, category] of [
+    [
+      { code: 8000, message: "bad auth : authentication failed " + secret },
+      "AUTH",
+    ],
+    [{ code: 13 }, "PERMISSIONS"],
+    [{ name: "MongoParseError" }, "URI"],
+    [{ cause: { code: "ENOTFOUND" } }, "DNS"],
+    [{ name: "MongoServerSelectionError" }, "NETWORK"],
+    [
+      {
+        name: "MongoServerSelectionError",
+        reason: {
+          servers: new Map([
+            ["db", { error: new Error("TLS alert " + secret) }],
+          ]),
+        },
+      },
+      "TLS",
+    ],
+    [{ code: 11000 }, "DATA"],
+    [{ code: 20 }, "TRANSACTIONS"],
+    [{ name: secret, code: secret }, "Unexpected"],
+  ]) {
+    const hint = startupHint({ message: secret, ...error });
+    assert.ok(hint.startsWith(category), hint);
+    assert.ok(!hint.includes(secret));
+  }
 });

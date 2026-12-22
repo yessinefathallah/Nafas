@@ -1,15 +1,23 @@
 import { connect, initialize, startLocal, production } from "./db.js";
 import { appFor } from "./app.js";
-import { productionOrigin } from "./deployment.js";
+import { productionOrigin, startupHint } from "./deployment.js";
 if (production) {
   if (!process.env.MONGODB_URI?.trim())
     throw Error("Set the MONGODB_URI secret.");
+  process.env.MONGODB_URI = process.env.MONGODB_URI.trim();
   process.env.PUBLIC_URL = productionOrigin(process.env);
 }
 const child = !process.env.MONGODB_URI ? await startLocal() : null;
+let phase = "database connection";
+function starting(step) {
+  phase = step;
+  if (production) console.log("NAFAS startup: " + step);
+}
 try {
+  starting(phase);
   const db = await connect();
-  await initialize(db);
+  await initialize(db, starting);
+  starting("web server");
   const server = appFor(db).listen(
     Number(process.env.PORT || 3000),
     production ? "0.0.0.0" : "127.0.0.1",
@@ -29,9 +37,8 @@ try {
 } catch (err) {
   child?.kill();
   if (!production) throw err;
-  // Driver parse errors can contain connection details.
   console.error(
-    "NAFAS startup failed. Check the database URI, Atlas access list and permissions.",
+    "NAFAS startup failed during " + phase + ". " + startupHint(err),
   );
   process.exit(1);
 }

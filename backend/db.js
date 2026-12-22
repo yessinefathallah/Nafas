@@ -87,8 +87,10 @@ export async function connect(
   }
   return db;
 }
-export async function initialize(db) {
+export async function initialize(db, starting = () => {}) {
+  starting("coupon initialization");
   await seedDiscounts(db);
+  starting("database indexes");
   const unique = { unique: true };
   for (const [name, keys] of Object.entries({
     users: ["email"],
@@ -105,6 +107,7 @@ export async function initialize(db) {
     await db
       .collection(name)
       .createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+  starting("initial catalog transaction");
   await db.client.withSession((s) =>
     s.withTransaction(async () => {
       if (
