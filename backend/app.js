@@ -6,6 +6,7 @@ import { rateLimit } from "express-rate-limit";
 import multer from "multer";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
+import { manageUsers } from "./users.js";
 import { accounts } from "./auth.js";
 import { catalog } from "./catalog.js";
 import { media } from "./media.js";
@@ -55,6 +56,7 @@ export function appFor(db) {
   api.use("/admin/products", express.json({ limit: "5mb" }));
   api.use(express.json({ limit: "128kb" }));
   accounts(api, db);
+  manageUsers(api, db);
   api.get("/health", async (req, res) => {
     await db.command({ ping: 1 });
     send(res, { ok: true });

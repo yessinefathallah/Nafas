@@ -1,6 +1,6 @@
 import nodemailer from "nodemailer";
 import { z } from "zod";
-import { check } from "./core.js";
+import { check, hash, random, expires } from "./core.js";
 
 export function recoveryConfig() {
   const brevo = process.env.BREVO_API_KEY?.trim();
@@ -87,5 +87,22 @@ export async function sendRecovery(
   } catch {
     console.error("Password recovery: " + provider + " delivery failed");
   }
+  return false;
+}
+
+export async function requestRecovery(users, filter) {
+  const config = recoveryConfig();
+  const token = random(),
+    digest = hash(token);
+  const found = await users.updateOne(
+    { ...filter, disabled: { $ne: true } },
+    { $set: { reset: digest, until: expires(1 / 48) } },
+  );
+  if (!found.matchedCount) return false;
+  if (await sendRecovery(config, filter.email, token)) return true;
+  await users.updateOne(
+    { email: filter.email, reset: digest },
+    { $unset: { reset: "", until: "" } },
+  );
   return false;
 }

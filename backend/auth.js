@@ -2,7 +2,7 @@ import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import { recoveryConfig, sendRecovery } from "./recovery.js";
+import { requestRecovery } from "./recovery.js";
 import {
   loginSchema,
   registrationSchema,
@@ -57,7 +57,12 @@ export function accounts(api, db) {
     await atomic(db, async (session) => {
       if (req.sid) await sessions.deleteOne({ _id: req.sid }, { session });
       await sessions.insertOne(
-        { _id: id, owner, expires: expires() },
+        {
+          _id: id,
+          owner,
+          expires: expires(),
+          accessVersion: user?.accessVersion ?? 0,
+        },
         { session },
       );
       if (user && req.owner && !req.user) {
@@ -124,8 +129,16 @@ export function accounts(api, db) {
       });
       if (record) {
         req.owner = record.owner;
-        if (!record.owner.startsWith("guest-"))
-          req.user = await users.findOne({ _id: record.owner });
+        if (!record.owner.startsWith("guest-")) {
+          const account = await users.findOne({ _id: record.owner });
+          if (
+            account &&
+            !account.disabled &&
+            (account.accessVersion ?? 0) === (record.accessVersion ?? 0)
+          )
+            req.user = account;
+          else req.owner = undefined;
+        }
       }
     }
     next();
@@ -175,6 +188,7 @@ export function accounts(api, db) {
       401,
       "E-mail ou mot de passe incorrect.",
     );
+    check(!user.disabled, 403, "Ce compte est désactivé. Contactez NAFAS.");
     await rotate(req, res, user);
     send(res, publicUser(user));
   });
@@ -187,21 +201,7 @@ export function accounts(api, db) {
     rateLimit({ windowMs: 900000, limit: 6 }),
     async (req, res) => {
       const address = email.parse(req.body.email);
-      const config = recoveryConfig();
-      const token = random();
-      const digest = hash(token);
-      const found = await users.updateOne(
-        { email: address },
-        { $set: { reset: digest, until: expires(1 / 48) } },
-      );
-      if (found.matchedCount && !(await sendRecovery(config, address, token))) {
-        // Keep the response identical for unknown users and delivery failures.
-        // A failed older request must never invalidate a newer link.
-        await users.updateOne(
-          { email: address, reset: digest },
-          { $unset: { reset: "", until: "" } },
-        );
-      }
+      await requestRecovery(users, { email: address });
       send(res);
     },
   );
@@ -212,8 +212,16 @@ export function accounts(api, db) {
     const credentials = await passwordHash(input.password);
     await atomic(db, async (session) => {
       const u = await users.findOneAndUpdate(
-        { reset: hash(input.token), until: { $gt: new Date() } },
-        { $set: credentials, $unset: { reset: "", until: "" } },
+        {
+          disabled: { $ne: true },
+          reset: hash(input.token),
+          until: { $gt: new Date() },
+        },
+        {
+          $set: credentials,
+          $inc: { accessVersion: 1 },
+          $unset: { reset: "", until: "" },
+        },
         { session },
       );
       check(u, 400, "Lien invalide ou expiré.");

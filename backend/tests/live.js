@@ -6,7 +6,7 @@ import {
   chromium,
   expect,
 } from "../../front/node_modules/@playwright/test/index.mjs";
-import { fixture, profile } from "./helpers.js";
+import { fixture, profile, checkout } from "./helpers.js";
 test("live guest checkout and a separate administrator browser", async (t) => {
   const { base, db, agent, testUri } = await fixture(t);
   const browser = await chromium.launch({
@@ -177,4 +177,72 @@ test("live guest checkout and a separate administrator browser", async (t) => {
   await expect(admin.getByRole("status")).toContainText("désactivé");
   await page.reload();
   await expect(page.locator(".checkout-summary")).toContainText("33,500");
+});
+
+test("admin manages a registered account on desktop and mobile", async (t) => {
+  const { agent, db, base } = await fixture(t);
+  const password = randomUUID();
+  const owner = (await agent()("/auth/register", { ...profile, password }))
+    .data;
+  await db
+    .collection("users")
+    .updateOne({ _id: owner.id }, { $set: { role: "admin" } });
+  const person = agent();
+  await person("/auth/register", {
+    ...profile,
+    email: "client@example.com",
+    firstName: "Amel",
+    password: randomUUID(),
+  });
+  const order = await person("/orders", {
+    items: [
+      {
+        productId: "nafas-interieur-magic",
+        variantId: "interieur-magic-0",
+        quantity: 1,
+      },
+    ],
+    checkout,
+    code: "",
+    requestId: randomUUID(),
+    expectedTotal: 35,
+  });
+  assert.equal(order.status, 200);
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  await page.goto(base + "/admin");
+  await page.getByLabel("E-mail", { exact: true }).fill(profile.email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await page.getByRole("link", { name: "Utilisateurs" }).click();
+  await page.getByRole("button", { name: /vous/ }).click();
+  await expect(page.getByText(/Votre accès est protégé/)).toBeVisible();
+  await page.getByLabel("Rechercher un utilisateur").fill("Amel");
+  await page.getByRole("button", { name: /Amel/ }).click();
+  await expect(
+    page.getByRole("link", { name: new RegExp(order.data.id) }),
+  ).toBeVisible();
+  await page.getByText("Nommer administrateur").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Nommer administrateur")).toBeFocused();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByText("Désactiver le compte").click();
+  await page.getByRole("button", { name: "Confirmer" }).click();
+  await expect(page.getByRole("status")).toContainText("Compte désactivé");
+  await page.getByLabel("Filtrer les utilisateurs").selectOption("disabled");
+  await expect(page.getByText("Réactiver le compte")).toBeVisible();
+  assert.equal(
+    await page
+      .locator("html")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+    false,
+  );
+  await page.getByText("Réactiver le compte").click();
+  await page.getByRole("button", { name: "Confirmer" }).click();
+  await expect(page.getByRole("status")).toContainText("Compte réactivé");
+  await expect(page.getByText(/Aucun compte/)).toBeVisible();
 });

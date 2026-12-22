@@ -1,3 +1,4 @@
+import { Users } from "./Users";
 import { Coupons } from "./Coupons";
 import { Shipping } from "./Shipping";
 import { Inbox } from "./Inbox";
@@ -13,6 +14,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import {
+  UsersRound,
   ArrowUpRight,
   LayoutDashboard,
   Truck,
@@ -110,6 +112,12 @@ function Dashboard() {
             <ShoppingBag />
             Commandes{count > 0 && <small>{count}</small>}
           </NavLink>
+          {!useMockApi && (
+            <NavLink to="/admin/users">
+              <UsersRound />
+              Utilisateurs
+            </NavLink>
+          )}
           <NavLink to="/admin/products">
             <Package />
             Produits
@@ -149,6 +157,7 @@ function Dashboard() {
         </div>
         <Routes>
           {!useMockApi && <Route path="messages" element={<Inbox />} />}
+          {!useMockApi && <Route path="users" element={<Users />} />}
           <Route path="coupons" element={<Coupons />} />
           <Route path="shipping" element={<Shipping />} />
           <Route index element={<Overview />} />

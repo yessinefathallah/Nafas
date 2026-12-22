@@ -24,6 +24,12 @@ The first startup seeds four NAFAS products from the [freshener](https://www.ins
 
 Only promote an account whose ID and owner you have verified. There is no default administrator password. Registration always creates a customer, and every admin operation checks the role on the server.
 
+## Manage registered accounts
+
+Open **Administration → Utilisateurs** at `/admin/users`. Search by name, email, phone number or account ID. Expand a row to review orders placed while signed in. Guest orders are excluded even when an email matches. Confirm the account ID directly with the owner before granting administrator privileges. The directory never returns password hashes, salts or reset tokens.
+
+Administrators can send a recovery email, end sessions, change another account’s role or disable and reactivate it. Access changes invalidate sessions and outstanding recovery links. Disabling keeps order history and prevents login and password recovery. Reactivation preserves the previous role. Your own account is protected from these dashboard actions.
+
 ## Store operations
 
 - Manage products, variants, prices, stock, photos and publication in **Produits**. Stock and version checks prevent a stale editor from overwriting a more recent purchase.

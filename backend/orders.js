@@ -19,7 +19,13 @@ function receipt(
   { _id, requestId, signature, history, owner, customer, ...order },
   manager = false,
 ) {
-  return manager ? { ...order, customer } : order;
+  return manager
+    ? {
+        ...order,
+        customer,
+        owner: owner.startsWith("guest-") ? undefined : owner,
+      }
+    : order;
 }
 export function orders(api, db) {
   const orders = db.collection("orders"),
