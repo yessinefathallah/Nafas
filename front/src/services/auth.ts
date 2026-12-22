@@ -6,8 +6,8 @@ export interface Credentials {
 }
 export interface AuthService {
   register: (data: Profile & Credentials) => Promise<User>;
-  login: (data: Credentials) => Promise<User>;
-  reset: (data: Credentials) => Promise<void>;
+  login: (data: Credentials) => Promise<User | { changeToken: string }>;
+  reset: (data: Credentials, token?: string) => Promise<void>;
   update: (id: string, data: Profile) => Promise<User>;
   addresses: (id: string, addresses: Address[]) => Promise<User>;
   logout: () => Promise<void>;
@@ -71,9 +71,9 @@ export const auth: AuthService = useMockApi
       logout: rest.auth.logout,
       update: (_, data) => rest.customer.update(data),
       addresses: (_, addresses) => request("PATCH", "/users/me", { addresses }),
-      reset: ({ password }) =>
+      reset: ({ password }, token = location.hash.slice(1)) =>
         request("POST", "/auth/reset", {
-          token: location.hash.slice(1),
+          token,
           password,
         }),
     };

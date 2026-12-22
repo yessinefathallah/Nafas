@@ -18,6 +18,7 @@ const labels = {
   demote: "Retirer le rôle administrateur",
   disable: "Désactiver le compte",
   enable: "Réactiver le compte",
+  temporary: "Envoyer un mot de passe temporaire",
   reset: "Envoyer un lien de réinitialisation",
   revoke: "Fermer toutes les sessions",
 };
@@ -28,6 +29,8 @@ const warnings = {
   disable:
     "Cette personne ne pourra plus se connecter. Ses commandes seront conservées.",
   enable: "Cette personne pourra de nouveau se connecter avec son rôle actuel.",
+  temporary:
+    "Le client recevra par e-mail un mot de passe à usage unique valable 30 minutes. Son mot de passe actuel sera remplacé et il devra en choisir un nouveau avant d’accéder à son compte.",
   reset:
     "Le lien sera envoyé à l’adresse de ce compte. Il sera valable 30 minutes et remplacera tout lien précédent.",
   revoke: "Cette personne devra se reconnecter sur tous ses appareils.",
@@ -37,6 +40,7 @@ const success = {
   demote: "Rôle administrateur retiré",
   disable: "Compte désactivé",
   enable: "Compte réactivé",
+  temporary: "Envoi du mot de passe temporaire accepté",
   reset: "Envoi du lien accepté",
   revoke: "Sessions fermées",
 };
@@ -44,6 +48,7 @@ function actions(user: ManagedUser): AccountAction[] {
   if (user.disabled) return ["enable"];
   return [
     "reset",
+    ...(user.role === "customer" ? ["temporary" as const] : []),
     "revoke",
     user.role === "admin" ? "demote" : "promote",
     "disable",

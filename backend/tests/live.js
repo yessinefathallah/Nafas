@@ -245,4 +245,40 @@ test("admin manages a registered account on desktop and mobile", async (t) => {
   await page.getByRole("button", { name: "Confirmer" }).click();
   await expect(page.getByRole("status")).toContainText("Compte réactivé");
   await expect(page.getByText(/Aucun compte/)).toBeVisible();
+
+  process.env.BREVO_API_KEY = "test";
+  process.env.MAIL_FROM = "sender@example.com";
+  let letter;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://api.brevo.com/v3/smtp/email");
+    letter = JSON.parse(options.body);
+    return Response.json({ messageId: "test" }, { status: 201 });
+  });
+  await page.getByLabel("Filtrer les utilisateurs").selectOption("active");
+  await page.getByText("Envoyer un mot de passe temporaire").click();
+  await page.getByRole("button", { name: "Confirmer" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "mot de passe temporaire accepté",
+  );
+  const client = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+  });
+  client.setDefaultTimeout(6000);
+  await client.goto(base + "/login");
+  await client.getByLabel("E-mail", { exact: true }).fill("client@example.com");
+  await client
+    .getByLabel("Mot de passe", { exact: true })
+    .fill(letter.textContent.split("\n\n")[3]);
+  await client.getByRole("button", { name: "Se connecter" }).click();
+  const chosen = randomUUID();
+  await client.getByLabel("Nouveau mot de passe", { exact: true }).fill(chosen);
+  await client
+    .getByRole("button", { name: "Modifier le mot de passe" })
+    .click();
+  await expect(client.getByRole("status")).toContainText(
+    "Mot de passe modifié",
+  );
+  await client.getByLabel("Mot de passe", { exact: true }).fill(chosen);
+  await client.getByRole("button", { name: "Se connecter" }).click();
+  await expect(client).toHaveURL(base + "/account");
 });

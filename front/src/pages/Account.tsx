@@ -41,6 +41,7 @@ const titles = {
 const message = (e: unknown) =>
   e instanceof Error ? e.message : "Une erreur est survenue.";
 export function Auth({ mode }: { mode: keyof typeof titles }) {
+  const [grant, setGrant] = useState("");
   const register = mode === "register";
   const reset = mode === "forgot";
   const navigate = useNavigate();
@@ -50,6 +51,20 @@ export function Auth({ mode }: { mode: keyof typeof titles }) {
     resolver: zodResolver(register ? registrationSchema : loginSchema),
     mode: "onTouched",
   });
+  if (mode === "login" && grant)
+    return (
+      <Recovery
+        grant={grant}
+        finish={(success) => {
+          setGrant("");
+          setStatus(
+            success
+              ? "Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe."
+              : "",
+          );
+        }}
+      />
+    );
   if (reset && !useMockApi) return <Recovery />;
   return (
     <Container className="auth">
@@ -76,6 +91,11 @@ export function Auth({ mode }: { mode: keyof typeof titles }) {
               const user = await (register
                 ? auth.register(registrationSchema.parse(values))
                 : auth.login(values));
+              if ("changeToken" in user) {
+                form.reset({ email: values.email, password: "" });
+                setGrant(user.changeToken);
+                return;
+              }
               useSession.getState().identify(user);
               if (!useMockApi) {
                 await loadInventory();
@@ -442,13 +462,26 @@ export function OrderDetails({
     </Container>
   );
 }
-function Recovery() {
-  const token = location.hash.slice(1);
+function Recovery({
+  grant,
+  finish,
+}: {
+  grant?: string;
+  finish?: (success: boolean) => void;
+}) {
+  const token = grant || location.hash.slice(1);
   const [busy, working] = useState(false);
   const [message, set] = useState("");
   return (
     <Container className="auth">
-      <h1>Mot de passe oublié</h1>
+      <h1>{token ? "Nouveau mot de passe" : "Mot de passe oublié"}</h1>
+      {grant && (
+        <p>
+          Votre mot de passe temporaire a été utilisé. Choisissez un mot de
+          passe différent d’au moins huit caractères dans les 15 minutes pour
+          accéder à votre compte.
+        </p>
+      )}
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -456,13 +489,20 @@ function Recovery() {
           const data = new FormData(e.currentTarget);
           try {
             if (token) {
-              await auth.reset({
-                email: "",
-                password: String(data.get("password")),
-              });
-              history.replaceState(null, "", location.pathname);
+              await auth.reset(
+                {
+                  email: "",
+                  password: String(data.get("password")),
+                },
+                token,
+              );
+              if (!grant) history.replaceState(null, "", location.pathname);
               useSession.setState({ user: undefined, draft: undefined });
               await initialize();
+              if (finish) {
+                finish(true);
+                return;
+              }
             } else await rest.auth.forgot(String(data.get("email")));
             set(
               token
@@ -505,7 +545,13 @@ function Recovery() {
         </Button>
         <p role="status">{message}</p>
       </form>
-      <Link to="/login">Se connecter</Link>
+      {finish ? (
+        <button disabled={busy} onClick={() => finish(false)}>
+          Retour à la connexion
+        </button>
+      ) : (
+        <Link to="/login">Se connecter</Link>
+      )}
     </Container>
   );
 }

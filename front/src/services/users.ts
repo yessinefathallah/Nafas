@@ -7,7 +7,13 @@ export interface ManagedUser extends Profile {
   disabled: boolean;
 }
 export type AccountAction =
-  "promote" | "demote" | "disable" | "enable" | "revoke" | "reset";
+  | "promote"
+  | "demote"
+  | "disable"
+  | "enable"
+  | "revoke"
+  | "reset"
+  | "temporary";
 export const listUsers = (signal: AbortSignal) =>
   request<ManagedUser[]>("GET", "/admin/users", undefined, signal);
 export function manageAccount(

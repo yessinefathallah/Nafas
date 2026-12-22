@@ -1,7 +1,13 @@
+import { randomBytes } from "node:crypto";
+import { passwordHash } from "./passwords.js";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
-import { admin, atomic, check, send } from "./core.js";
-import { requestRecovery } from "./recovery.js";
+import { admin, atomic, check, send, expires } from "./core.js";
+import {
+  requestRecovery,
+  recoveryConfig,
+  sendTemporaryPassword,
+} from "./recovery.js";
 
 const projection = {
   _id: 1,
@@ -18,7 +24,15 @@ const present = ({ _id, disabled = false, ...fields }) => ({
   ...fields,
 });
 const actionSchema = z.strictObject({
-  action: z.enum(["promote", "demote", "disable", "enable", "revoke", "reset"]),
+  action: z.enum([
+    "promote",
+    "demote",
+    "disable",
+    "enable",
+    "revoke",
+    "reset",
+    "temporary",
+  ]),
   email: z.email(),
   role: z.enum(["customer", "admin"]),
   disabled: z.boolean(),
@@ -61,7 +75,35 @@ export function manageUsers(api, db) {
         );
         return send(res);
       }
+      let temporary;
+      if (action === "temporary") {
+        check(
+          !disabled && role === "customer",
+          409,
+          "Réservé aux comptes clients actifs.",
+        );
+        const config = recoveryConfig();
+        const account = await users.findOne(target, {
+          projection: { accessVersion: 1 },
+        });
+        check(account, 409, stale);
+        // Do not replace credentials on delivery failure or a concurrent access change.
+        target.accessVersion = account.accessVersion ?? { $exists: false };
+        const password = randomBytes(15).toString("base64url");
+        temporary = await passwordHash(password);
+        const sent = await sendTemporaryPassword(config, email, password);
+        check(
+          sent,
+          503,
+          "Envoi impossible. Le mot de passe actuel reste valide.",
+        );
+      }
       const changes = {
+        temporary: {
+          ...temporary,
+          mustChangePassword: true,
+          temporaryUntil: expires(1 / 48),
+        },
         promote: { role: "admin" },
         demote: { role: "customer" },
         disable: { disabled: true },
@@ -88,7 +130,11 @@ export function manageUsers(api, db) {
               accessChangedBy: req.owner,
               accessChangedAt: new Date(),
             },
-            $unset: { reset: "", until: "" },
+            $unset: {
+              reset: "",
+              until: "",
+              ...(action === "temporary" ? {} : { temporaryUntil: "" }),
+            },
             $inc: { accessVersion: 1 },
           },
           { session, projection, returnDocument: "after" },

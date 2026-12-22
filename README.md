@@ -30,6 +30,8 @@ Open **Administration → Utilisateurs** at `/admin/users`. Search by name, emai
 
 Administrators can send a recovery email, end sessions, change another account’s role or disable and reactivate it. Access changes invalidate sessions and outstanding recovery links. Disabling keeps order history and prevents login and password recovery. Reactivation preserves the previous role. Your own account is protected from these dashboard actions.
 
+For active customers, **Envoyer un mot de passe temporaire** sends a random password directly to the registered address. Once the provider accepts the email and the account update succeeds, previous credentials and sessions stop working. The one-use password expires after 30 minutes and grants only a 15-minute password change. Sign in again with the new password. If the email is delayed or the change screen closes, use **Mot de passe oublié**. Administrators cannot see the temporary password.
+
 ## Store operations
 
 - Manage products, variants, prices, stock, photos and publication in **Produits**. Stock and version checks prevent a stale editor from overwriting a more recent purchase.

@@ -1,5 +1,5 @@
-import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { passwordHash } from "./passwords.js";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { requestRecovery } from "./recovery.js";
@@ -19,16 +19,6 @@ import {
   atomic,
 } from "./core.js";
 import { production } from "./db.js";
-const derive = promisify(scrypt);
-async function passwordHash(password, salt = random()) {
-  const key = await derive(password, salt, 64, {
-    N: 32768,
-    r: 8,
-    p: 3,
-    maxmem: 64 * 1024 * 1024,
-  });
-  return { salt, digest: key.toString("hex") };
-}
 const publicUser = (u) =>
   u
     ? {
@@ -189,6 +179,29 @@ export function accounts(api, db) {
       "E-mail ou mot de passe incorrect.",
     );
     check(!user.disabled, 403, "Ce compte est désactivé. Contactez NAFAS.");
+    if (user.mustChangePassword) {
+      // Exchange the one-use password for a reset-only grant, never a session.
+      const changeToken = random();
+      const exchanged = await users.updateOne(
+        {
+          _id: user._id,
+          digest: user.digest,
+          disabled: { $ne: true },
+          mustChangePassword: true,
+          temporaryUntil: { $gt: new Date() },
+        },
+        {
+          $set: { reset: hash(changeToken), until: expires(1 / 96) },
+          $unset: { temporaryUntil: "" },
+        },
+      );
+      check(
+        exchanged.matchedCount,
+        401,
+        "Mot de passe temporaire expiré ou déjà utilisé. Utilisez « Mot de passe oublié ».",
+      );
+      return send(res, { changeToken });
+    }
     await rotate(req, res, user);
     send(res, publicUser(user));
   });
@@ -209,6 +222,22 @@ export function accounts(api, db) {
     const input = z
       .object({ token: z.string().length(64), password })
       .parse(req.body);
+    const previous = await users.findOne(
+      {
+        reset: hash(input.token),
+        mustChangePassword: true,
+        until: { $gt: new Date() },
+      },
+      { projection: { salt: 1, digest: 1 } },
+    );
+    if (previous) {
+      const candidate = await passwordHash(input.password, previous.salt);
+      check(
+        candidate.digest !== previous.digest,
+        400,
+        "Choisissez un mot de passe différent du mot de passe temporaire.",
+      );
+    }
     const credentials = await passwordHash(input.password);
     await atomic(db, async (session) => {
       const u = await users.findOneAndUpdate(
@@ -220,7 +249,12 @@ export function accounts(api, db) {
         {
           $set: credentials,
           $inc: { accessVersion: 1 },
-          $unset: { reset: "", until: "" },
+          $unset: {
+            reset: "",
+            until: "",
+            mustChangePassword: "",
+            temporaryUntil: "",
+          },
         },
         { session },
       );

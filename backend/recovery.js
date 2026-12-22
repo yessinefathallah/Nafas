@@ -32,11 +32,26 @@ export function recoveryConfig() {
   return { provider: key ? "Resend" : "SMTP", key, from, origin, smtp };
 }
 
-export async function sendRecovery(
-  { provider, key, from, origin, smtp, sender },
-  to,
-  token,
-) {
+export async function sendTemporaryPassword(config, to, password) {
+  const link = new URL("/login", config.origin);
+  return deliver(config, {
+    from: config.from,
+    to,
+    subject: "NAFAS · Votre mot de passe temporaire",
+    text: [
+      "Bonjour,",
+      "Un administrateur NAFAS a demandé la réinitialisation de votre accès.",
+      "Votre mot de passe temporaire, valable une seule fois pendant 30 minutes :",
+      password,
+      "Connectez-vous avec votre adresse e-mail et ce mot de passe. Choisissez ensuite un nouveau mot de passe dans les 15 minutes.",
+      link.href,
+      "Ne communiquez ce mot de passe à personne. En cas d’expiration, utilisez « Mot de passe oublié ».",
+      "L’équipe NAFAS",
+    ].join("\n\n"),
+  });
+}
+async function sendRecovery(config, to, token) {
+  const { origin, from } = config;
   const link = new URL("/forgot-password", origin);
   link.hash = token;
   const message = {
@@ -51,6 +66,10 @@ export async function sendRecovery(
       "L’équipe NAFAS",
     ].join("\n\n"),
   };
+  return deliver(config, message);
+}
+async function deliver({ provider, key, smtp, sender }, message) {
+  const { to } = message;
   // Never log provider responses, addresses, credentials or reset links.
   try {
     if (provider === "SMTP") {

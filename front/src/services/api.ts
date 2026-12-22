@@ -111,7 +111,7 @@ export function endpoints(request: ReturnType<typeof createClient>) {
       register: (input: Profile & Credentials) =>
         request<User>("POST", "/auth/register", input),
       login: (input: Credentials) =>
-        request<User>("POST", "/auth/login", input),
+        request<User | { changeToken: string }>("POST", "/auth/login", input),
       logout: () => request<void>("POST", "/auth/logout"),
       me: (signal?: AbortSignal) =>
         request<User | null>("GET", "/auth/me", undefined, signal),

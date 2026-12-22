@@ -71,10 +71,11 @@ test("admin directory protects credentials, role changes, suspension, sessions a
   process.env.MAIL_FROM = "NAFAS <sender@example.com>";
   const original = globalThis.fetch;
   const messages = [];
+  let deliveryStatus = 201;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.startsWith(base + "/api/")) return original(url, options);
     messages.push(JSON.parse(options.body));
-    return Response.json({ messageId: "test" }, { status: 201 });
+    return Response.json({ messageId: "test" }, { status: deliveryStatus });
   });
   assert.equal((await act("reset")).data, null);
   assert.deepEqual(messages[0].to, [{ email: credentials.email }]);
@@ -88,4 +89,51 @@ test("admin directory protects credentials, role changes, suspension, sessions a
   assert.equal(messages.length, 1);
   assert.equal((await act("enable", { disabled: true })).data.disabled, false);
   assert.equal((await customer("/auth/login", credentials)).status, 200);
+
+  deliveryStatus = 403;
+  assert.equal((await act("temporary")).status, 503);
+  assert.equal((await customer("/auth/me")).data.id, id);
+  assert.equal((await customer("/auth/login", credentials)).status, 200);
+  deliveryStatus = 201;
+  const result = await act("temporary");
+  assert.equal(result.status, 200);
+  const temp = messages.at(-1).textContent.split("\n\n")[3];
+  assert.match(temp, /^[\w-]{20}$/);
+  assert.ok(!JSON.stringify(result.data).includes(temp));
+  assert.equal(result.data.digest, undefined);
+  assert.ok(!JSON.stringify(await users.findOne({ _id: id })).includes(temp));
+  assert.equal((await customer("/auth/me")).data, null);
+  assert.equal((await customer("/auth/login", credentials)).status, 401);
+  const login = () =>
+    customer("/auth/login", { email: credentials.email, password: temp });
+  const grant = (await login()).data;
+  assert.deepEqual(Object.keys(grant), ["changeToken"]);
+  assert.equal((await customer("/auth/me")).data, null);
+  assert.equal((await login()).status, 401);
+  const reset = (password) =>
+    customer("/auth/reset", { token: grant.changeToken, password });
+  assert.equal((await reset(temp)).status, 400);
+  const replacement = randomUUID();
+  assert.equal((await reset(replacement)).status, 200);
+  assert.equal((await reset(replacement)).status, 400);
+  assert.equal(
+    (
+      await customer("/auth/login", {
+        email: credentials.email,
+        password: replacement,
+      })
+    ).data.id,
+    id,
+  );
+  await act("temporary");
+  await users.updateOne({ _id: id }, { $set: { temporaryUntil: new Date(0) } });
+  assert.equal(
+    (
+      await customer("/auth/login", {
+        email: credentials.email,
+        password: messages.at(-1).textContent.split("\n\n")[3],
+      })
+    ).status,
+    401,
+  );
 });
