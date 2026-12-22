@@ -2,7 +2,7 @@ import { randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import nodemailer from "nodemailer";
+import { recoveryConfig, sendRecovery } from "./recovery.js";
 import {
   loginSchema,
   registrationSchema,
@@ -187,27 +187,21 @@ export function accounts(api, db) {
     rateLimit({ windowMs: 900000, limit: 6 }),
     async (req, res) => {
       const address = email.parse(req.body.email);
-      check(
-        process.env.SMTP_URL && process.env.MAIL_FROM && process.env.PUBLIC_URL,
-        503,
-        "Le service de réinitialisation par e-mail est indisponible.",
-      );
+      const config = recoveryConfig();
       const token = random();
+      const digest = hash(token);
       const found = await users.updateOne(
         { email: address },
-        { $set: { reset: hash(token), until: expires(1 / 48) } },
+        { $set: { reset: digest, until: expires(1 / 48) } },
       );
-      if (found.matchedCount)
-        await nodemailer.createTransport(process.env.SMTP_URL).sendMail({
-          from: process.env.MAIL_FROM,
-          to: address,
-          subject: "NAFAS · Réinitialisation",
-          text:
-            "Lien valable 30 minutes : " +
-            process.env.PUBLIC_URL +
-            "/forgot-password#" +
-            token,
-        });
+      if (found.matchedCount && !(await sendRecovery(config, address, token))) {
+        // Keep the response identical for unknown users and delivery failures.
+        // A failed older request must never invalidate a newer link.
+        await users.updateOne(
+          { email: address, reset: digest },
+          { $unset: { reset: "", until: "" } },
+        );
+      }
       send(res);
     },
   );

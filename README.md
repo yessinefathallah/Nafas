@@ -46,9 +46,17 @@ Only promote an account whose ID and owner you have verified. There is no defaul
 3. In Render, select **New → Blueprint**, connect the repository, and supply `MONGODB_URI` in the private prompt. The Blueprint selects a free web service in Frankfurt for evaluation. Review capacity, uptime, region and backups before taking orders. The deployment builds both folders together because the backend imports shared frontend code. Express serves the store and API on one origin.
 4. Copy all outbound ranges from the service’s **Connect → Outbound** panel into the Atlas project IP access list. Retry the deploy if Atlas blocked the initial connection. Use the generated HTTPS URL to check `/api/health` and the storefront. Render supplies the default origin and port. For a custom domain, set `PUBLIC_URL` to its exact HTTPS origin and redirect alternate domains to it.
 5. A fresh database initializes the catalog and default settings independently of your laptop. Existing users, admin privileges, orders and uploads are not transferred. If retaining business records, arrange a private migration before seeding. For a new database, register the owner and follow the admin instructions above using a trusted shell connected to that database. Never put a password in a shell command or a Vite variable.
-6. Set `SMTP_URL` and `MAIL_FROM` to enable password recovery. Reset links expire in 30 minutes and are single-use. Without SMTP the recovery form reports unavailability. Configure backups, restore tests, retention, monitoring and legal notices before launch. Online payment is still simulated.
+6. Configure password recovery below. Configure backups, restore tests, retention, monitoring and legal notices before launch. Online payment is still simulated.
 
 Other production hosts must supply `NODE_ENV=production`, `PUBLIC_URL`, `MONGODB_URI` and a MongoDB replica set or sharded cluster. Run `npm run setup` with development tools available, then `npm run build` and `npm start`. Production binds to all interfaces. Restrict inbound access to the HTTPS reverse proxy. Only on Render does Express trust the nearest proxy for rate limiting. See the [settings template](backend/.env.example).
+
+## Password recovery on Render
+
+1. Verify a sending domain you control in [Resend](https://resend.com/domains) using its DNS records. Disable link tracking for reset emails. The shared test sender `NAFAS <onboarding@resend.dev>` can only email the address associated with your Resend account.
+2. Create a [sending-only API key](https://resend.com/api-keys). In Render → web service → Environment, set `RESEND_API_KEY` and `MAIL_FROM` (for example `NAFAS <noreply@your-verified-domain.example>`). Replace the example domain. Save and deploy. Never use a frontend variable for the key. Render supplies the site URL automatically unless you set `PUBLIC_URL` for a custom HTTPS domain.
+3. Request a reset at `/forgot-password` for an existing store account. Check Resend → Emails for delivery. The form deliberately gives the same response for unknown addresses and delivery failures. Render logs record only the provider failure category or HTTP status. Links expire after 30 minutes, work once and revoke existing sessions on success.
+
+The backend uses Resend over HTTPS when its key is present. Without the key, local development can use `SMTP_URL`, `MAIL_FROM` and `PUBLIC_URL=http://localhost:5173`. The free Render web service blocks conventional SMTP ports.
 
 ## Verification
 
