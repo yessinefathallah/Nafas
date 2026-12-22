@@ -58,6 +58,12 @@ For active customers, **Envoyer un mot de passe temporaire** sends a random pass
 
 Other production hosts must supply `NODE_ENV=production`, `PUBLIC_URL`, `MONGODB_URI` and a MongoDB replica set or sharded cluster. Run `npm run setup` with development tools available, then `npm run build` and `npm start`. Production binds to all interfaces. Restrict inbound access to the HTTPS reverse proxy. Only on Render does Express trust the nearest proxy for rate limiting. See the [settings template](backend/.env.example).
 
+## Order confirmations
+
+New cash-on-delivery orders schedule a French HTML and plain-text receipt for the checkout address. Guest and signed-in orders are included. Simulations and older orders are excluded. The message uses the official logo, public product images, item and variant details, quantities, prices, discounts, shipping, delivery address, instructions and total. Custom items include shape, sides and design notes. Artwork files and private preview URLs never appear in the message.
+
+The production server processes pending emails from MongoDB every five seconds while awake using the same mail settings as password recovery. Local sending is off unless `SEND_ORDER_EMAILS=true` is set. Use an isolated database for testing. Order creation does not wait for email delivery. Temporary errors retry after 30 seconds, 2 minutes and 5 minutes. Check **Commandes → Confirmation par e-mail** for the provider acceptance status or retry a failed send. Acceptance does not guarantee inbox placement. Check provider logs for delivery or bounce details.
+
 ## Password recovery on Render
 
 1. In Brevo, verify a sender email under **Senders, Domains & Dedicated IPs**. Set the name to NAFAS. Confirm transactional sending is enabled and create a Brevo API key with permission to send transactional emails.

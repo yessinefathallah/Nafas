@@ -6,6 +6,7 @@ import {
   chromium,
   expect,
 } from "../../front/node_modules/@playwright/test/index.mjs";
+import { processOrderEmail } from "../orderEmail.js";
 import { fixture, profile, checkout } from "./helpers.js";
 test("live guest checkout and a separate administrator browser", async (t) => {
   const { base, db, agent, testUri } = await fixture(t);
@@ -61,6 +62,22 @@ test("live guest checkout and a separate administrator browser", async (t) => {
   const img =
     base + "/api/designs/" + record.items[0].customization.id + "/Recto";
   assert.equal((await fetch(img)).status, 404);
+  process.env.BREVO_API_KEY = "mock";
+  process.env.MAIL_FROM = "sender@example.com";
+  const mail = [];
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.startsWith(base + "/api/")) return original(url, options);
+    assert.equal(url, "https://api.brevo.com/v3/smtp/email");
+    mail.push(JSON.parse(options.body));
+    return Response.json({}, { status: mail.length === 1 ? 401 : 201 });
+  });
+  await processOrderEmail(db);
+  assert.equal(mail.length, 1);
+  assert.ok(mail[0].htmlContent.includes("NAFAS test"));
+  assert.ok(mail[0].htmlContent.includes("Recto"));
+  assert.ok(!mail[0].htmlContent.includes(record.items[0].customization.id));
+  assert.deepEqual(mail[0].to, [{ email: profile.email }]);
   const password = randomUUID();
   const user = await agent()("/auth/register", { ...profile, password });
   execFileSync("npm", ["run", "admin", "--", user.data.id], {
@@ -72,6 +89,15 @@ test("live guest checkout and a separate administrator browser", async (t) => {
   await admin.getByRole("button", { name: "Se connecter" }).click();
   await expect(admin.locator(".admin")).toContainText("12 rue Exemple");
   await expect(admin.locator(".admin")).toContainText("NAFAS test");
+  await expect(admin.getByText("Échec de l’envoi")).toBeVisible();
+  await admin.getByRole("button", { name: "Réessayer l’envoi" }).click();
+  await expect(admin.getByText("En attente d’envoi")).toBeVisible();
+  await processOrderEmail(db);
+  assert.equal(mail.length, 2);
+  await admin.reload();
+  await expect(
+    admin.getByText("Envoi accepté par le service e-mail"),
+  ).toBeVisible();
   for (const side of ["Recto", "Verso"]) {
     await expect(admin.getByAltText("Original " + side)).toBeVisible();
     await admin.getByLabel("Agrandir " + side).click();

@@ -1,4 +1,5 @@
 import { connect, initialize, startLocal, production } from "./db.js";
+import { startOrderEmails } from "./orderEmail.js";
 import { appFor } from "./app.js";
 import { productionOrigin, startupHint } from "./deployment.js";
 if (production) {
@@ -23,8 +24,13 @@ try {
     production ? "0.0.0.0" : "127.0.0.1",
     () => console.log("NAFAS API ready"),
   );
+  const stopEmails =
+    production || process.env.SEND_ORDER_EMAILS === "true"
+      ? startOrderEmails(db)
+      : null;
   async function stop() {
     server.close();
+    await stopEmails?.();
     await db.client.close();
     child?.kill();
   }

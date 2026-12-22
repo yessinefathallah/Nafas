@@ -67,12 +67,8 @@ export function manageUsers(api, db) {
       const stale = "Compte modifié. Actualisez la liste.";
       if (action === "reset") {
         check(!disabled, 409, "Ce compte est désactivé.");
-        const sent = await requestRecovery(users, target);
-        check(
-          sent,
-          503,
-          "Envoi impossible. Vérifiez le compte et la configuration e-mail.",
-        );
+        const result = await requestRecovery(users, target);
+        check(result.sent, 503, "Envoi impossible. " + result.error);
         return send(res);
       }
       let temporary;
@@ -91,11 +87,11 @@ export function manageUsers(api, db) {
         target.accessVersion = account.accessVersion ?? { $exists: false };
         const password = randomBytes(15).toString("base64url");
         temporary = await passwordHash(password);
-        const sent = await sendTemporaryPassword(config, email, password);
+        const result = await sendTemporaryPassword(config, email, password);
         check(
-          sent,
+          result.sent,
           503,
-          "Envoi impossible. Le mot de passe actuel reste valide.",
+          "Le mot de passe actuel reste valide. " + result.error,
         );
       }
       const changes = {

@@ -103,6 +103,9 @@ export async function initialize(db, starting = () => {}) {
   }
   await db.collection("orders").createIndex({ owner: 1, requestId: 1 }, unique);
   await db.collection("orders").createIndex({ owner: 1, createdAt: -1 });
+  await db
+    .collection("orders")
+    .createIndex({ "confirmation.due": 1 }, { sparse: true });
   for (const name of ["sessions", "designs", "faces", "shopping"])
     await db
       .collection(name)

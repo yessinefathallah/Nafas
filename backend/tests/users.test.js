@@ -75,7 +75,12 @@ test("admin directory protects credentials, role changes, suspension, sessions a
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.startsWith(base + "/api/")) return original(url, options);
     messages.push(JSON.parse(options.body));
-    return Response.json({ messageId: "test" }, { status: deliveryStatus });
+    return Response.json(
+      deliveryStatus === 403
+        ? { message: "Unauthorized IP address PRIVATE_PROVIDER_DETAIL" }
+        : { messageId: "test" },
+      { status: deliveryStatus },
+    );
   });
   assert.equal((await act("reset")).data, null);
   assert.deepEqual(messages[0].to, [{ email: credentials.email }]);
@@ -91,7 +96,15 @@ test("admin directory protects credentials, role changes, suspension, sessions a
   assert.equal((await customer("/auth/login", credentials)).status, 200);
 
   deliveryStatus = 403;
-  assert.equal((await act("temporary")).status, 503);
+  const failure = await act("temporary");
+  assert.equal(failure.status, 503);
+  assert.match(failure.error, /Brevo .*403.*IP bloquées/);
+  assert.doesNotMatch(failure.error, /PRIVATE_PROVIDER_DETAIL/);
+  assert.match((await act("reset")).error, /IP bloquées/);
+  deliveryStatus = 401;
+  assert.match((await act("reset")).error, /BREVO_API_KEY/);
+  deliveryStatus = 429;
+  assert.match((await act("reset")).error, /Limite/);
   assert.equal((await customer("/auth/me")).data.id, id);
   assert.equal((await customer("/auth/login", credentials)).status, 200);
   deliveryStatus = 201;

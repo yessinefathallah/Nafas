@@ -94,6 +94,10 @@ export const stages = [
 ] as const;
 export type Stage = (typeof stages)[number];
 export interface Order extends Totals {
+  confirmation?: {
+    state: "pending" | "sending" | "accepted" | "failed" | "cancelled";
+    error?: string;
+  };
   stage?: Stage;
   id: string;
   items: CartItem[];

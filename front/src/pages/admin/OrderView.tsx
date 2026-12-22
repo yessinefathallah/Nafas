@@ -3,7 +3,7 @@ import { loadInventory } from "../../services/inventory";
 import { useState, useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Download, ZoomIn } from "lucide-react";
-import { stages, type Stage } from "../../types";
+import { stages, type Stage, type Order } from "../../types";
 import { useStore } from "../../store";
 import { orderContact } from "../../services/orders";
 import { readDesign, sides } from "../../services/artwork";
@@ -116,6 +116,64 @@ function Artwork({ id }: { id: string }) {
     </div>
   );
 }
+function Confirmation({ order }: { order: Order }) {
+  const [busy, setBusy] = useState(false);
+  const [error, report] = useState("");
+  const mail = order.confirmation;
+  if (!mail) return null;
+  const labels = {
+    pending: "En attente d’envoi",
+    sending: "Envoi en cours",
+    accepted: "Envoi accepté par le service e-mail",
+    failed: "Échec de l’envoi",
+    cancelled: "Envoi annulé",
+  };
+  return (
+    <section className="desk-panel">
+      <h2>Confirmation par e-mail</h2>
+      <p className="desk-status" data-muted={mail.state !== "accepted"}>
+        {labels[mail.state]}
+      </p>
+      {mail.state === "failed" && order.stage !== "Annulée" && (
+        <>
+          <p className="mt-2">{mail.error}</p>
+          <button
+            className="desk-add underline"
+            disabled={busy}
+            onClick={async () => {
+              if (busy) return;
+              setBusy(true);
+              report("");
+              try {
+                await request(
+                  "POST",
+                  "/admin/orders/" +
+                    encodeURIComponent(order.id) +
+                    "/retry-email",
+                  {},
+                );
+                useStore.setState((s) => ({
+                  orders: s.orders.map((o) =>
+                    o.id === order.id
+                      ? { ...o, confirmation: { state: "pending" as const } }
+                      : o,
+                  ),
+                }));
+              } catch (e) {
+                report(e instanceof Error ? e.message : "Envoi impossible.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "En cours…" : "Réessayer l’envoi"}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </>
+      )}
+    </section>
+  );
+}
 export function OrderView() {
   const { id } = useParams();
   const o = useStore((s) => s.orders.find((item) => item.id === id));
@@ -209,6 +267,7 @@ export function OrderView() {
             </label>
             <p role="status">{notice}</p>
           </section>
+          <Confirmation order={o} />
           <section className="desk-panel">
             <h2>Client et livraison</h2>
             {c ? (

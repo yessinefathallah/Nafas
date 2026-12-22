@@ -6,6 +6,7 @@ import { send, check, atomic, admin, hash } from "./core.js";
 import { basket, totals, resolveLines } from "./shopping.js";
 import { readShipping } from "./shipping.js";
 import { findCoupon } from "./coupons.js";
+import { pendingEmail } from "./orderEmail.js";
 import { stock } from "./catalog.js";
 const input = z.object({
   checkout: checkoutSchema,
@@ -16,13 +17,30 @@ const input = z.object({
   expectedTotal: z.number().nonnegative(),
 });
 function receipt(
-  { _id, requestId, signature, history, owner, customer, ...order },
+  {
+    _id,
+    requestId,
+    signature,
+    history,
+    owner,
+    customer,
+    confirmation,
+    ...order
+  },
   manager = false,
 ) {
   return manager
     ? {
         ...order,
         customer,
+        ...(confirmation
+          ? {
+              confirmation: {
+                state: confirmation.state,
+                error: confirmation.error,
+              },
+            }
+          : {}),
         owner: owner.startsWith("guest-") ? undefined : owner,
       }
     : order;
@@ -80,6 +98,9 @@ export function orders(api, db) {
         stage: stages[0],
         status: checkout.payment === "online" ? "simulation" : "received",
         customer: checkout,
+        ...(checkout.payment === "cash"
+          ? { confirmation: pendingEmail() }
+          : {}),
         items,
         lines,
         delivery: checkout.delivery,
@@ -169,6 +190,19 @@ export function orders(api, db) {
       list.map((o) => receipt(o, true)),
     );
   });
+  api.post("/admin/orders/:id/retry-email", admin, async (req, res) => {
+    const updated = await orders.updateOne(
+      {
+        id: req.params.id,
+        status: "received",
+        stage: { $ne: "Annulée" },
+        "confirmation.state": "failed",
+      },
+      { $set: { confirmation: pendingEmail() } },
+    );
+    check(updated.matchedCount, 409, "Envoi déjà traité ou commande annulée.");
+    send(res);
+  });
   api.patch("/admin/orders/:id", admin, async (req, res) => {
     const stage = z.enum(stages).parse(req.body.stage);
     const result = await atomic(db, async (session) => {
@@ -201,7 +235,12 @@ export function orders(api, db) {
       await orders.updateOne(
         { _id: o._id },
         {
-          $set: { stage },
+          $set: {
+            stage,
+            ...(stage === "Annulée" && o.confirmation?.state === "pending"
+              ? { confirmation: { state: "cancelled" } }
+              : {}),
+          },
           $push: { history: { stage, by: req.owner, at: new Date() } },
         },
         { session },
