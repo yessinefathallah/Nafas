@@ -139,7 +139,13 @@ export function Footer() {
           </div>
         </div>
         <div className="flex flex-wrap gap-x-6 border-t border-white/20 pt-5 mt-8 text-xs">
-          <span className="me-auto self-center">© NAFAS</span>
+          <div className="me-auto flex flex-col gap-2 self-center max-md:basis-full max-md:mb-2 md:flex-row md:items-center md:gap-4">
+            <span>© NAFAS</span>
+            <span className="text-ivory/80 md:border-s md:border-white/25 md:ps-4">
+              Site réalisé par{" "}
+              <strong className="font-semibold text-gold">Yessine Fathallah</strong>
+            </span>
+          </div>
           <Link to="/admin">Administration</Link>
           <Link to="/infos/mentions">Mentions légales</Link>
           <Link to="/infos/confidentialite">Confidentialité</Link>
