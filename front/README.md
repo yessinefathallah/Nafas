@@ -4,9 +4,11 @@ Use the [root setup guide](../README.md) for development, deployment, administra
 
 ## NAFAS range
 
-All four NAFAS products share the sample catalog, bag, checkout and order history. The [brand profile](https://www.instagram.com/nafas_carparfumes/) and public posts provide the [paper freshener options](https://www.instagram.com/nafas_carparfumes/p/Dg8L6q3jdQm/), [cleaning range](https://www.instagram.com/nafas_carparfumes/p/DgXX_bmDR1l/) and [contact artwork](https://www.instagram.com/nafas_carparfumes/p/DgTD-UAHPaQ/). The storefront serves five campaign images locally from `public/nafas`. Confirm publication rights, contact details and current availability before launch.
+The [brand profile](https://www.instagram.com/nafas_carparfumes/) and the owner’s product photos provided the starting point for the store. Customers order on the site. The Instagram links are for browsing the original posts.
 
-Maintain brand copy in `src/config/brand.ts` and temporary prices, fragrances and stock in `src/data/launches.ts`. Customers order directly on the site. Instagram is a social link only. Replace fixtures with approved catalog data before launch.
+The backend uses [launches.ts](src/data/launches.ts) to seed four products once per new database. Manage live prices, stock, photos and fragrances in **Administration → Produits**. Editing the seed file won’t update existing products. Brand copy and links live in [brand.ts](src/config/brand.ts).
+
+For a local demo, mock mode stores changes in the browser and skips admin authentication. **Utilisateurs** and **Messages** require the connected API. Use the [admin setup instructions](../README.md#admin-access) to test those sections.
 
 ### Two-sided freshener preview
 
